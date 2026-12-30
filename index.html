@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三因子市场监测</title>
+<style>
+:root{--color-fg:#1a1a1a;--color-fg-muted:#666;--color-bg:#fff;--color-panel:#fff;--color-border-line:#e5e5e5;--color-ok:#1a7f37;--color-warn:#b26a00;--color-bad:#d1242f;
+--font-anthropic-sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;--font-anthropic-serif:Georgia,"Songti SC",serif;
+--cds-font-size-caption:12px;--cds-font-size-body:14px;--cds-font-size-heading:17px;--cds-font-size-title:28px;--cds-font-weight-medium:500;
+--cds-gap-xs:4px;--cds-gap-sm:8px;--cds-gap-md:12px;--cds-gap-lg:16px;--cds-gap-xl:32px;--cds-pad-sm:8px;--cds-pad-md:12px;--cds-pad-lg:16px;--cds-radius:8px;
+--cds-chart-muted:#c2c2c2;--cds-chart-grid:#ececec;--cds-chart-axis:#bdbdbd;--cds-text-secondary:#666;--cds-surface-popover:#fff;--cds-border:rgba(0,0,0,.12);--cds-shadow-popover:0 8px 24px rgba(0,0,0,.12);--page:#f6f6f4}
+@media (prefers-color-scheme:dark){:root{--color-fg:#efefef;--color-fg-muted:#9c9c9c;--color-bg:#191919;--color-panel:#1f1f1f;--color-border-line:#303030;--color-ok:#3fb950;--color-warn:#e3a008;--color-bad:#f85149;
+--cds-chart-muted:#5e5e5e;--cds-chart-grid:#2a2a2a;--cds-chart-axis:#474747;--cds-text-secondary:#9c9c9c;--cds-surface-popover:#303030;--cds-border:rgba(255,255,255,.14);--page:#111}}
+html,body{margin:0;background:var(--page)}
+#dash-root{max-width:1500px;margin:0 auto;padding:28px 24px 60px;line-height:1.5}
+.dash-skeleton{opacity:.35}
+.dash-select{font:inherit;font-size:13px;padding:5px 28px 5px 10px;border:1px solid var(--color-border-line);border-radius:8px;background-color:var(--color-panel);color:var(--color-fg)}
+.fm-stamp{font-size:12px;color:var(--color-fg-muted);margin-top:24px}
+</style>
+<script src="d3.min.js"></script>
+<script>
+(function () {
+  var SRC = {instruments: 'instruments.json', breadth: 'breadth.json', breadth_hist: 'breadth_hist.json', kline: 'kline_idx.json', kline_us: 'kline_us.json', kline_hk: 'kline_hk.json', kline_jp: 'kline_jp.json', kline_tw: 'kline_tw.json', kline_kr: 'kline_kr.json'};
+  var store = {}, calcs = {}, draws = {}, onD = [], started = false, queued = false;
+  function run(n) {
+    var f = draws[n]; if (!f) return;
+    document.querySelectorAll('[data-draw="' + n + '"]').forEach(function (el) {
+      if (el.closest('[hidden]')) return;
+      try { if (typeof f === 'function') f(el); else { if (!el.__m) el.__m = f.mount(el) || {}; f.update(el, el.__m); } } catch (e) { console.error(n, e); }
+    });
+  }
+  function tick() { if (!started || queued) return; queued = true; requestAnimationFrame(function () { queued = false; onD.forEach(function (f) { try { f(); } catch (e) { console.error(e); } }); Object.keys(draws).forEach(run); }); }
+  function load(id) {
+    store[id] = {status: 'loading', data: []};
+    fetch(SRC[id], {cache: 'no-cache'}).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (j) { store[id] = {status: 'ok', data: j.rows || [], meta: j.meta}; tick(); })
+      .catch(function () { store[id] = {status: 'error', data: []}; tick(); });
+  }
+  window.dash = {
+    colors: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'],
+    data: function (id) {
+      if (calcs[id]) { var ins = calcs[id].inputs.map(function (i) { return window.dash.data(i); }); var bad = ins.find(function (x) { return x.status !== 'ok'; });
+        return bad ? {status: bad.status, data: null} : {status: 'ok', data: calcs[id].fn.apply(null, ins.map(function (x) { return x.data; }))}; }
+      if (!SRC[id]) return {status: 'missing', data: []};
+      if (!store[id]) load(id);
+      return store[id];
+    },
+    calc: function (id, o) { calcs[id] = o; }, loader: function () {},
+    draw: function (n, f) { if (f) draws[n] = f; else run(n); },
+    onData: function (f) { onD.push(f); }, refresh: function () {}, params: function () { return {}; }, setParams: function () {}, resetParams: function () {}, setLink: function () {}
+  };
+  window.__dashStart = function () { started = true; tick(); var t; window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(tick, 150); }); };
+})();
+</script>
+</head>
+<body>
+<div id="dash-root">
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+.fm{display:flex;flex-direction:column;gap:var(--cds-gap-xl);color:var(--color-fg);font-family:var(--font-anthropic-sans);font-size:var(--cds-font-size-body)}
+.fm-title{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title);margin:0}
+.fm-lead{margin:var(--cds-gap-sm) 0 0;line-height:1.7}
+.fm-h{font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium);margin:0 0 var(--cds-gap-xs)}
+.fm-sub{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption);margin:0 0 var(--cds-gap-md);line-height:1.6}
+.fm-wrap{overflow-x:auto;border:1px solid var(--color-border-line);border-radius:var(--cds-radius);background:var(--color-panel);min-height:96px}
+.fm-t{border-collapse:collapse;width:100%;font-size:var(--cds-font-size-caption);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fm-th{text-align:left;font-weight:var(--cds-font-weight-medium);color:var(--color-fg-muted);padding:8px 10px;border-bottom:1px solid var(--color-border-line)}
+.fm-td{padding:7px 10px;border-bottom:1px solid var(--color-border-line)}
+.fm-n{text-align:right}
+.fm-up{color:var(--color-ok)}.fm-dn{color:var(--color-bad)}.fm-blk{color:var(--color-fg);font-weight:var(--cds-font-weight-medium)}.fm-warn{color:var(--color-warn)}.fm-mu{color:var(--color-fg-muted)}
+.fm-ctl{display:flex;flex-wrap:wrap;gap:var(--cds-gap-sm);margin:0 0 var(--cds-gap-md)}
+.fm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:var(--cds-gap-md);min-height:170px;margin-top:var(--cds-gap-md)}
+.fm-card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-md)}
+.fm-ct{font-size:var(--cds-font-size-caption);font-weight:var(--cds-font-weight-medium);margin-bottom:4px}
+.fm-cb{position:relative}
+.fm-ax{font-size:var(--cds-font-size-caption);fill:var(--cds-text-secondary)}
+.fm-tip{position:absolute;top:0;pointer-events:none;background:var(--cds-surface-popover);border:1px solid var(--cds-border);box-shadow:var(--cds-shadow-popover);border-radius:var(--cds-radius);padding:4px 8px;font-size:var(--cds-font-size-caption);color:var(--color-fg);white-space:nowrap}
+.fm-note{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);line-height:1.7}
+.fm-sum{cursor:pointer;color:var(--color-fg)}
+.fm-lnk{all:unset;cursor:pointer;color:var(--color-fg);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.fm-lnk:hover{text-decoration-style:solid}.fm-lnk:focus-visible{outline:2px solid var(--color-fg);outline-offset:2px}
+.fm-khead{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--cds-gap-md);margin:0 0 var(--cds-gap-sm)}
+.fm-a{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.fm-kbox{position:relative;min-height:380px}
+.fm-leg{display:flex;flex-wrap:wrap;gap:var(--cds-gap-md);font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin:0 0 var(--cds-gap-sm)}
+.fm-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.fm-kbox{touch-action:pan-y;cursor:crosshair;user-select:none}
+.fm-rb{all:unset;cursor:pointer;padding:2px 10px;border:1px solid var(--color-border-line);border-radius:var(--cds-radius);font-size:var(--cds-font-size-caption);color:var(--color-fg)}
+.fm-rb[aria-pressed="true"]{background:var(--color-fg);color:var(--color-bg)}.fm-rb:focus-visible{outline:2px solid var(--color-fg);outline-offset:2px}
+.fm-l{fill:none;stroke-width:1.2}
+.fm-l-e20{stroke:var(--color-fg)}.fm-l-m20{stroke:var(--color-fg-muted)}.fm-l-e60{stroke:#e24b4a}.fm-l-m60{stroke:#f09595}.fm-l-e120{stroke:#378add}.fm-l-m120{stroke:#85b7eb}
+.fm-ls{display:inline-block;width:14px;height:2px;margin:0 4px 0 6px;vertical-align:middle}
+.fm-ls-e20{background:var(--color-fg)}.fm-ls-m20{background:var(--color-fg-muted)}.fm-ls-e60{background:#e24b4a}.fm-ls-m60{background:#f09595}.fm-ls-e120{background:#378add}.fm-ls-m120{background:#85b7eb}
+.fm-sw-g{background:var(--color-ok)}.fm-sw-y{background:var(--cds-chart-muted)}.fm-sw-b{background:var(--color-fg)}
+</style>
+<div class="fm">
+  <header>
+    <h1 class="fm-title" id="top">三因子市场监测</h1>
+    <p class="fm-lead"><b data-draw="s_n_idx" data-source="summary" data-field="n_idx" data-row="0">—</b> 个指数里 <b data-draw="s_idx_up" data-source="summary" data-field="idx_up" data-row="0">—</b> 个处于上涨趋势、<b data-draw="s_idx_rg" data-source="summary" data-field="idx_rg" data-row="0">—</b> 个盘整、<b data-draw="s_idx_dn" data-source="summary" data-field="idx_dn" data-row="0">—</b> 个下跌，<b data-draw="s_idx_below" data-source="summary" data-field="idx_below" data-row="0">—</b> 个收在 MA200 下方。<b data-draw="s_n_stk" data-source="summary" data-field="n_stk" data-row="0">—</b> 只个股里今天有 <b data-draw="s_chg" data-source="summary" data-field="chg" data-row="0">—</b> 只切换了趋势状态，<b data-draw="s_ob" data-source="summary" data-field="ob" data-row="0">—</b> 只超买、<b data-draw="s_os" data-source="summary" data-field="os" data-row="0">—</b> 只超卖。</p>
+    <p class="fm-sub">点任何一个指数或个股的名称，可以看它的趋势日 K 图。</p>
+  </header>
+
+  <section id="kline" class="fm-k" hidden>
+    <div class="fm-khead"><h2 class="fm-h" data-draw="ktitle" data-source="instruments" data-field="name">—</h2><span data-draw="klink"></span></div>
+    <div class="fm-leg"><span><span class="fm-sw fm-sw-g"></span>绿色上涨</span><span><span class="fm-sw fm-sw-y"></span>灰色盘整</span><span><span class="fm-sw fm-sw-b"></span>黑色下跌</span><span>日线，近五年；滚轮缩放，按住拖动平移</span></div>
+    <div class="fm-leg"><span>20 日<span class="fm-ls fm-ls-e20"></span>EMA<span class="fm-ls fm-ls-m20"></span>MA</span><span>60 日<span class="fm-ls fm-ls-e60"></span>EMA<span class="fm-ls fm-ls-m60"></span>MA</span><span>120 日<span class="fm-ls fm-ls-e120"></span>EMA<span class="fm-ls fm-ls-m120"></span>MA</span></div>
+    <div class="fm-ctl"><button type="button" class="fm-rb" data-n="63" aria-pressed="false">3 个月</button><button type="button" class="fm-rb" data-n="126" aria-pressed="false">6 个月</button><button type="button" class="fm-rb" data-n="252" aria-pressed="true">1 年</button><button type="button" class="fm-rb" data-n="504" aria-pressed="false">2 年</button><button type="button" class="fm-rb" data-n="0" aria-pressed="false">5 年</button></div>
+    <div class="fm-card"><div class="fm-kbox" id="kline-chart" data-draw="kline" data-source="kline kline_us kline_hk kline_jp kline_tw kline_kr"></div></div>
+  </section>
+
+  <section id="indices">
+    <h2 class="fm-h">指数：趋势、波动、水位</h2>
+    <p class="fm-sub">趋势按 Trend on candles 指标的日线 K 线颜色判定：绿色记为上涨，灰色盘整，黑色下跌；波动分位是 RV20 在近一年里的位置；水位看距一年高点的回撤、相对 MA200 的乖离和 RSI。</p>
+    <div class="fm-wrap fm-sk dash-skeleton">
+      <table class="fm-t" data-source="instruments" data-row-key="sym">
+        <thead><tr>
+          <th class="fm-th" data-field="mkt">市场</th><th class="fm-th" data-field="name">指数</th><th class="fm-th" data-field="date">数据日</th>
+          <th class="fm-th fm-n" data-field="close">收盘</th><th class="fm-th fm-n" data-field="d1">日涨跌</th>
+          <th class="fm-th" data-field="trend">趋势</th><th class="fm-th fm-n" data-field="trend_days">持续天数</th><th class="fm-th" data-field="ma200">MA200</th>
+          <th class="fm-th fm-n" data-field="rv20">RV20</th><th class="fm-th fm-n" data-field="rv_pct">波动分位</th><th class="fm-th fm-n" data-field="iv">隐含波动</th>
+          <th class="fm-th fm-n" data-field="dd">距一年高点</th><th class="fm-th fm-n" data-field="dev200">MA200 乖离</th><th class="fm-th fm-n" data-field="dev200_pct5y">乖离 5 年分位</th>
+          <th class="fm-th fm-n" data-field="rsi">RSI14</th><th class="fm-th" data-field="level">水位</th><th class="fm-th fm-n" data-field="cagr5">5 年 CAGR</th>
+        </tr></thead>
+        <tbody data-draw="idx"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="breadth">
+    <h2 class="fm-h">市场广度</h2>
+    <p class="fm-sub">每个市场用自己的个股样本统计：站上各均线的占比、绿灰黑三种趋势状态的占比、新高新低家数。日台韩各只有 30 只，读数会比较跳。</p>
+    <div class="fm-wrap fm-sk dash-skeleton">
+      <table class="fm-t" data-source="breadth" data-row-key="mkt">
+        <thead><tr>
+          <th class="fm-th" data-field="mkt">市场</th><th class="fm-th" data-field="uni">样本</th><th class="fm-th fm-n" data-field="n">只数</th><th class="fm-th" data-field="date">数据日</th>
+          <th class="fm-th fm-n" data-field="p20">站上 MA20 %</th><th class="fm-th fm-n" data-field="p60">站上 MA60 %</th><th class="fm-th fm-n" data-field="p60_5d">MA60 % 五日前</th><th class="fm-th fm-n" data-field="p200">站上 MA200 %</th>
+          <th class="fm-th fm-n" data-field="up">上涨 %</th><th class="fm-th fm-n" data-field="rg">盘整 %</th><th class="fm-th fm-n" data-field="dn">下跌 %</th>
+          <th class="fm-th fm-n" data-field="adv">当日上涨 %</th><th class="fm-th fm-n" data-field="nh20">20 日新高</th><th class="fm-th fm-n" data-field="nl20">20 日新低</th><th class="fm-th fm-n" data-field="nh252">一年新高</th><th class="fm-th fm-n" data-field="nl252">一年新低</th>
+        </tr></thead>
+        <tbody data-draw="brd"></tbody>
+      </table>
+    </div>
+    <div class="fm-grid" id="breadth-history" data-draw="bhist" data-source="breadth_hist"></div>
+  </section>
+
+  <section id="changes">
+    <h2 class="fm-h">今日变化</h2>
+    <p class="fm-sub">趋势状态与前一交易日不同、新进入超买或超卖、或创一年新高新低的标的。</p>
+    <div class="fm-wrap fm-sk dash-skeleton">
+      <table class="fm-t" data-source="instruments" data-row-key="sym">
+        <thead><tr>
+          <th class="fm-th" data-field="mkt">市场</th><th class="fm-th" data-field="sym">代码</th><th class="fm-th" data-field="name">名称</th><th class="fm-th fm-n" data-field="d1">日涨跌</th>
+          <th class="fm-th" data-field="prev_trend">前一日趋势</th><th class="fm-th" data-field="trend">当前趋势</th><th class="fm-th" data-field="level">水位</th><th class="fm-th">新高新低</th>
+        </tr></thead>
+        <tbody data-draw="chg"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="stocks">
+    <h2 class="fm-h">个股明细</h2>
+    <div class="fm-ctl">
+      <select class="dash-select fm-mkt" aria-label="市场">
+        <option value="美股">美股 · 纳指100成分</option><option value="港股">港股 · 市值前50</option><option value="日本">日本 · 市值前30</option><option value="台湾">台湾 · 市值前30</option><option value="韩国">韩国 · 市值前30</option><option value="">全部市场</option>
+      </select>
+      <select class="dash-select fm-sort" aria-label="排序">
+        <option value="rank:1">按市值排名</option><option value="d1:-1">日涨幅最大</option><option value="d1:1">日跌幅最大</option><option value="rsi:-1">RSI 从高到低</option><option value="rsi:1">RSI 从低到高</option><option value="dd:1">距高点最远</option><option value="dev200:-1">MA200 乖离最高</option><option value="dev200:1">MA200 乖离最低</option><option value="trend_days:-1">趋势持续最久</option><option value="rv_pct:-1">波动分位最高</option>
+      </select>
+    </div>
+    <div class="fm-wrap fm-sk dash-skeleton">
+      <table class="fm-t" data-source="instruments" data-row-key="sym">
+        <thead><tr>
+          <th class="fm-th fm-n" data-field="rank">市值排名</th><th class="fm-th" data-field="sym">代码</th><th class="fm-th" data-field="name">名称</th>
+          <th class="fm-th fm-n" data-field="close">收盘</th><th class="fm-th fm-n" data-field="d1">日涨跌</th><th class="fm-th fm-n" data-field="d20">20 日涨跌</th>
+          <th class="fm-th" data-field="trend">趋势</th><th class="fm-th fm-n" data-field="trend_days">持续天数</th><th class="fm-th" data-field="ma200">MA200</th>
+          <th class="fm-th fm-n" data-field="rv_pct">波动分位</th><th class="fm-th fm-n" data-field="dd">距一年高点</th><th class="fm-th fm-n" data-field="dev200">MA200 乖离</th>
+          <th class="fm-th fm-n" data-field="rsi">RSI14</th><th class="fm-th fm-n" data-field="z20">20 日 Z 值</th><th class="fm-th" data-field="level">水位</th>
+        </tr></thead>
+        <tbody data-draw="stocks"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="fm-note">
+    <summary class="fm-sum">口径说明</summary>
+    <p>趋势：按 Trend on candles 指标的日线颜色，绿色上涨、灰色盘整、黑色下跌。指标不公开源码，这里用的是反推规则：MACD(12,26,9) 的 DIF 在零轴上方为绿色，除非 DIF 低于 DEA 且 MA20、EMA20 同时下行（转黑）；DIF 在零轴下方为黑色，除非 DIF 高于 DEA 且 MA20、EMA20 同时上行（转绿）。灰色出现在两种过渡状态：零轴上方死叉而 MA60、EMA60 同时下行，或零轴下方金叉而 MA60、EMA60 同时上行。对照 NQ 日线 1999 年以来的指标原色，整体吻合约 97%，灰色只能对上一半左右。持续天数是当前颜色连续保持的交易日数。</p>
+    <p>波动：RV20 是近 20 日对数收益的年化标准差；波动分位是它在近 252 个交易日里的百分位，高于 70 标为高波动。隐含波动只有标普（VIX）和纳指（VXN）。</p>
+    <p>水位：距一年高点是收盘相对近 252 日最高收盘的回撤；MA200 乖离是收盘相对 MA200 的偏离；20 日 Z 值是收盘偏离 MA20 的标准差倍数。RSI14 不低于 70 或 Z 值不低于 2 记为超买，RSI14 不高于 30 或 Z 值不高于 −2 记为超卖，RSI 60 以上偏高、40 以下偏低。</p>
+    <p>日 K 图：每组均线两条，深色为 EMA、浅色为 MA，周期 20、60、120，与 Trend on candles 指标的六条线对应。</p>
+    <p>样本：纳指100成分和各市场市值排名每次运行时重新取；港股按总市值排名并剔除人民币柜台。价格为未复权收盘，盘中未收完的交易日不计入。恒生科技与 TOPIX 没有指数日线，分别用 3033 与 1306 两只 ETF 代替。</p>
+  </details>
+</div>
+<script>
+const P = (d, s) => (v) => v == null ? '—' : (s && v > 0 ? '+' : '') + v.toFixed(d) + '%';
+const N = (d) => (v) => v == null ? '—' : v.toLocaleString('en-US', {maximumFractionDigits: d});
+const sg = (v) => 'fm-n ' + (v == null ? '' : v > 0 ? 'fm-up' : v < 0 ? 'fm-dn' : '');
+const tr = (v) => v === '上涨' ? 'fm-up' : v === '下跌' ? 'fm-blk' : 'fm-mu';
+const lv = (v) => v === '超买' || v === '超卖' ? 'fm-warn' : '';
+const num = () => 'fm-n';
+const vp = (v) => 'fm-n ' + (v != null && v > 70 ? 'fm-warn' : '');
+const ma = (v) => v === '下方' ? 'fm-mu' : '';
+const C = {
+  idx: [['mkt'], ['name'], ['date', null, () => 'fm-mu'], ['close', N(2), num], ['d1', P(2, 1), sg], ['trend', null, tr], ['trend_days', N(0), num], ['ma200', null, ma], ['rv20', P(1), num], ['rv_pct', N(0), vp], ['iv', N(2), num], ['dd', P(1), num], ['dev200', P(1, 1), num], ['dev200_pct5y', N(0), num], ['rsi', N(0), num], ['level', null, lv], ['cagr5', P(1, 1), num]],
+  brd: [['mkt'], ['uni'], ['n', N(0), num], ['date', null, () => 'fm-mu'], ['p20', N(0), num], ['p60', N(0), num], ['p60_5d', N(0), () => 'fm-n fm-mu'], ['p200', N(0), num], ['up', N(0), () => 'fm-n fm-up'], ['rg', N(0), () => 'fm-n fm-mu'], ['dn', N(0), () => 'fm-n fm-blk'], ['adv', N(0), num], ['nh20', N(0), num], ['nl20', N(0), num], ['nh252', N(0), num], ['nl252', N(0), num]],
+  chg: [['mkt'], ['sym', null, () => 'fm-mu'], ['name'], ['d1', P(2, 1), sg], ['prev_trend', null, tr], ['trend', null, tr], ['level', null, lv], ['_hl']],
+  stocks: [['rank', N(0), num], ['sym', null, () => 'fm-mu'], ['name'], ['close', N(2), num], ['d1', P(2, 1), sg], ['d20', P(2, 1), sg], ['trend', null, tr], ['trend_days', N(0), num], ['ma200', null, ma], ['rv_pct', N(0), vp], ['dd', P(1), num], ['dev200', P(1, 1), num], ['rsi', N(0), num], ['z20', N(1), num], ['level', null, lv]]
+};
+function fill(tb, g, rows, cols, key, empty) {
+  tb.replaceChildren();
+  if (g.status !== 'ok' || !rows.length) {
+    const c = tb.insertRow().insertCell(); c.colSpan = cols.length; c.className = 'fm-td fm-mu';
+    c.textContent = g.status === 'error' ? '这部分数据加载失败' : g.status === 'ok' ? empty : '—';
+    return;
+  }
+  for (const d of rows) {
+    const r = tb.insertRow(); r.dataset.key = d[key];
+    for (const [f, fmt, cls] of cols) {
+      const c = r.insertCell(); c.className = 'fm-td ' + (cls ? cls(d[f]) : '');
+      const txt = f === '_hl' ? (d.hi252 ? '一年新高' : d.lo252 ? '一年新低' : '') : fmt ? fmt(d[f]) : (d[f] == null || d[f] === '' ? '—' : d[f]);
+      if (f === 'name' && d.sym) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'fm-lnk'; b.textContent = txt;
+        b.setAttribute('aria-label', txt + ' 的趋势日 K 图'); b.addEventListener('click', () => pick(d.sym)); c.append(b);
+      } else c.textContent = txt;
+    }
+  }
+}
+let ksym = null;
+function pick(sym) {
+  ksym = sym; kv.end = null;
+  const sec = document.querySelector('.fm-k');
+  if (sec) sec.hidden = false;
+  ['ktitle', 'klink', 'kline'].forEach((n) => dash.draw(n));
+  if (sec && sec.scrollIntoView) sec.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+const kinfo = () => { const g = dash.data('instruments'); return g.status === 'ok' ? g.data.find((d) => d.sym === ksym) : null; };
+dash.draw('ktitle', (el) => { const d = kinfo(); el.textContent = d ? d.name + ' · ' + d.sym : '—'; });
+dash.draw('klink', (el) => {
+  el.replaceChildren(); const d = kinfo(); if (!d || !d.tv) return;
+  const a = document.createElement('a'); a.className = 'fm-a'; a.target = '_blank'; a.rel = 'noopener';
+  a.href = 'https://cn.tradingview.com/chart/?symbol=' + encodeURIComponent(d.tv); a.textContent = '在 TradingView 打开 ↗'; el.append(a);
+});
+const KSRC = {'美股': 'kline_us', '港股': 'kline_hk', '日本': 'kline_jp', '台湾': 'kline_tw', '韩国': 'kline_kr'};
+const kv = {n: 252, end: null, cache: new Map(), geo: null};
+function kparse(row) {
+  const sc = Math.pow(10, +row.s || 0), bars = []; let t = Date.parse(row.d0 + 'T00:00:00Z'), ci = 0, tr = 'N';
+  for (const s of String(row.k).split(';')) {
+    const last = s.charAt(s.length - 1), has = last >= 'A' && last <= 'Z';
+    if (has) tr = last;
+    const p = (has ? s.slice(0, -1) : s).split(',').map(Number);
+    t += p[0] * 864e5; ci += p[1];
+    const oi = ci + p[2];
+    bars.push({d: new Date(t).toISOString().slice(0, 10), o: oi / sc, h: (Math.max(ci, oi) + p[3]) / sc, l: (Math.min(ci, oi) - p[4]) / sc, c: ci / sc, t: tr});
+  }
+  const cl = bars.map((b) => b.c);
+  const sma = (n) => { let a = 0; return cl.map((v, i) => { a += v; if (i >= n) a -= cl[i - n]; return i >= n - 1 ? a / n : null; }); };
+  const ema = (n) => { const k = 2 / (n + 1); let e = cl[0]; return cl.map((v, i) => { e = i ? k * v + (1 - k) * e : v; return i >= n - 1 ? e : null; }); };
+  return {src: row.k, bars, L: [['m120', sma(120)], ['e120', ema(120)], ['m60', sma(60)], ['e60', ema(60)], ['m20', sma(20)], ['e20', ema(20)]]};
+}
+function kdata() {
+  const d = kinfo(); if (!d) return {status: 'loading'};
+  const g = dash.data(d.grp === '指数' ? 'kline' : KSRC[d.mkt] || 'kline');
+  if (g.status !== 'ok') return {status: g.status};
+  const row = g.data.find((r) => r.sym === ksym); if (!row || !row.k) return {status: 'none'};
+  let c = kv.cache.get(ksym);
+  if (!c || c.src !== row.k) { c = kparse(row); kv.cache.set(ksym, c); }
+  return {status: 'ok', bars: c.bars, L: c.L};
+}
+const kpf = (v) => v.toLocaleString('en-US', {maximumFractionDigits: v >= 1000 ? 0 : v >= 10 ? 2 : 3});
+const KW = {G: '上涨', Y: '盘整', B: '下跌'};
+function krender(el) {
+  el.replaceChildren(); kv.geo = null;
+  if (!ksym) return;
+  const k = kdata();
+  if (k.status !== 'ok') { el.textContent = k.status === 'error' ? 'K 线数据加载失败' : k.status === 'none' ? '这个标的没有 K 线数据' : '加载中…'; return; }
+  const T = k.bars.length; kv.n = Math.max(Math.min(20, T), Math.min(T, kv.n));
+  if (kv.end == null || kv.end > T) kv.end = T; kv.end = Math.max(kv.n, kv.end);
+  const N = kv.n, i0 = kv.end - N, bars = k.bars.slice(i0, kv.end);
+  const W = el.clientWidth || 640, H = 380, m = {t: 10, r: 62, b: 22, l: 6}, step = (W - m.l - m.r) / N, bw = step * 0.7;
+  const col = {G: 'var(--color-ok)', Y: 'var(--cds-chart-muted)', B: 'var(--color-fg)', N: 'var(--cds-chart-muted)'};
+  const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', ksym + ' 日 K 图，' + bars[0].d + ' 至 ' + bars[N - 1].d + '，按趋势着色，期末收盘 ' + kpf(bars[N - 1].c));
+  const y = d3.scaleLinear([d3.min(bars, (b) => b.l), d3.max(bars, (b) => b.h)], [H - m.b, m.t]).nice();
+  y.ticks(5).forEach((v) => {
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(v)).attr('y2', y(v)).style('stroke', 'var(--cds-chart-grid)');
+    svg.append('text').attr('class', 'fm-ax').attr('x', W - m.r + 6).attr('y', y(v) + 4).text(kpf(v));
+  });
+  svg.append('clipPath').attr('id', 'fm-kclip').append('rect').attr('x', m.l).attr('y', m.t).attr('width', Math.max(0, W - m.l - m.r)).attr('height', H - m.t - m.b);
+  const cx = (i) => m.l + (i + 0.5) * step;
+  const gl = svg.append('g').attr('clip-path', 'url(#fm-kclip)');
+  for (const [nm, a] of k.L) gl.append('path').attr('class', 'fm-l fm-l-' + nm).attr('d', d3.line().defined((v) => v != null).x((v, i) => cx(i)).y((v) => y(v))(a.slice(i0, kv.end)));
+  const gc = svg.append('g');
+  bars.forEach((b, i) => {
+    const c = col[b.t] || col.N;
+    gc.append('line').attr('x1', cx(i)).attr('x2', cx(i)).attr('y1', y(b.h)).attr('y2', y(b.l)).style('stroke', c);
+    if (bw >= 1.5) gc.append('rect').attr('x', cx(i) - bw / 2).attr('width', bw).attr('y', y(Math.max(b.o, b.c))).attr('height', Math.max(1, Math.abs(y(b.o) - y(b.c)))).style('fill', c);
+  });
+  [[0, 'start'], [Math.floor(N / 2), 'middle'], [N - 1, 'end']].forEach(([i, anc]) => svg.append('text').attr('class', 'fm-ax').attr('x', i === 0 ? m.l : i === N - 1 ? W - m.r : cx(i)).attr('y', H - 5).attr('text-anchor', anc).text(bars[i].d));
+  const rule = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
+  const tip = document.createElement('div'); tip.className = 'fm-tip'; tip.hidden = true; el.append(tip);
+  kv.geo = {W, m, step, i0, N, T, bars, cx, rule, tip};
+}
+function khover(x) {
+  const g = kv.geo; if (!g) return;
+  if (x == null || x < g.m.l || x > g.W - g.m.r) { g.tip.hidden = true; g.rule.style('display', 'none'); return; }
+  const i = Math.max(0, Math.min(g.N - 1, Math.floor((x - g.m.l) / g.step))), b = g.bars[i];
+  g.rule.attr('x1', g.cx(i)).attr('x2', g.cx(i)).style('display', null);
+  g.tip.textContent = b.d + '　开 ' + kpf(b.o) + '　高 ' + kpf(b.h) + '　低 ' + kpf(b.l) + '　收 ' + kpf(b.c) + '　' + (KW[b.t] || '');
+  g.tip.hidden = false; g.tip.style.left = Math.max(0, Math.min(g.W - g.tip.offsetWidth, g.cx(i) - g.tip.offsetWidth / 2)) + 'px';
+}
+function kpress(n) { document.querySelectorAll('.fm-rb').forEach((b) => b.setAttribute('aria-pressed', String(n != null && +b.dataset.n === n))); }
+dash.draw('kline', {
+  mount: (el) => {
+    const px = (ev) => ev.clientX - el.getBoundingClientRect().left;
+    let drag = null, raf = 0;
+    const redraw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; krender(el); }); };
+    el.addEventListener('wheel', (ev) => {
+      const g = kv.geo; if (!g) return; ev.preventDefault();
+      const f = Math.max(0, Math.min(1, (px(ev) - g.m.l) / (g.step * g.N))), n2 = Math.max(Math.min(20, g.T), Math.min(g.T, Math.round(g.N * (ev.deltaY > 0 ? 1.2 : 1 / 1.2))));
+      if (n2 === g.N) return;
+      const s0 = Math.max(0, Math.min(g.T - n2, Math.round(g.i0 + f * g.N - f * n2)));
+      kv.n = n2; kv.end = s0 + n2; kpress(null); redraw();
+    }, {passive: false});
+    el.addEventListener('pointerdown', (ev) => { if (!kv.geo) return; drag = {x: ev.clientX, end: kv.end}; if (el.setPointerCapture) el.setPointerCapture(ev.pointerId); el.style.cursor = 'grabbing'; khover(null); });
+    el.addEventListener('pointermove', (ev) => {
+      const g = kv.geo; if (!g) return;
+      if (drag) { const e2 = Math.max(g.N, Math.min(g.T, drag.end + Math.round((drag.x - ev.clientX) / g.step))); if (e2 !== kv.end) { kv.end = e2; redraw(); } return; }
+      khover(px(ev));
+    });
+    const up = () => { drag = null; el.style.cursor = ''; };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', () => { if (!drag) khover(null); });
+    return {};
+  },
+  update: (el) => krender(el)
+});
+document.querySelectorAll('.fm-rb').forEach((b) => b.addEventListener('click', () => { const n = +b.dataset.n; kv.n = n || 1e9; kv.end = null; kpress(n); dash.draw('kline'); }));
+dash.calc('summary', {
+  inputs: ['instruments'], title: '指数与个股状态计数', description: '按趋势和水位状态给指数、个股计数',
+  fn: (instruments) => {
+    const ix = instruments.filter((d) => d.grp === '指数'), st = instruments.filter((d) => d.grp === '个股');
+    const c = (a, f) => a.filter(f).length;
+    return [{n_idx: ix.length, idx_up: c(ix, (d) => d.trend === '上涨'), idx_rg: c(ix, (d) => d.trend === '盘整'), idx_dn: c(ix, (d) => d.trend === '下跌'), idx_below: c(ix, (d) => d.ma200 === '下方'),
+      n_stk: st.length, chg: c(st, (d) => d.trend !== d.prev_trend), ob: c(st, (d) => d.level === '超买'), os: c(st, (d) => d.level === '超卖')}];
+  }
+});
+['n_idx', 'idx_up', 'idx_rg', 'idx_dn', 'idx_below', 'n_stk', 'chg', 'ob', 'os'].forEach((k) => dash.draw('s_' + k, (el) => {
+  const s = dash.data('summary');
+  el.textContent = s.status === 'ok' && s.data && s.data[0] ? String(s.data[0][k]) : '—';
+}));
+dash.draw('idx', (tb) => { const g = dash.data('instruments'); fill(tb, g, g.data.filter((d) => d.grp === '指数'), C.idx, 'sym', '没有指数数据'); });
+dash.draw('brd', (tb) => { const g = dash.data('breadth'); fill(tb, g, g.data, C.brd, 'mkt', '没有广度数据'); });
+dash.draw('chg', (tb) => {
+  const g = dash.data('instruments');
+  const hot = (d) => d.level === '超买' || d.level === '超卖';
+  fill(tb, g, g.data.filter((d) => d.trend !== d.prev_trend || (hot(d) && d.level !== d.prev_level) || d.hi252 || d.lo252), C.chg, 'sym', '今天没有状态变化');
+});
+dash.draw('stocks', (tb) => {
+  const g = dash.data('instruments');
+  const m = document.querySelector('.fm-mkt'), s = document.querySelector('.fm-sort');
+  const [k, dir] = (s ? s.value : 'rank:1').split(':');
+  const rows = g.data.filter((d) => d.grp === '个股' && (!m || !m.value || d.mkt === m.value));
+  rows.sort((a, b) => (a[k] == null) - (b[k] == null) || (a[k] - b[k]) * dir);
+  fill(tb, g, rows, C.stocks, 'sym', '没有个股数据');
+});
+document.querySelectorAll('.fm-mkt, .fm-sort').forEach((el) => el.addEventListener('change', () => dash.draw('stocks')));
+dash.draw('bhist', (el) => {
+  const g = dash.data('breadth_hist');
+  el.replaceChildren();
+  if (g.status !== 'ok' || !g.data.length) { el.textContent = g.status === 'error' ? '广度历史加载失败' : '—'; return; }
+  const cards = [];
+  for (const [mk, rows] of d3.group(g.data, (d) => d.mkt)) {
+    const card = document.createElement('div'); card.className = 'fm-card';
+    const h = document.createElement('div'); h.className = 'fm-ct'; h.textContent = mk + ' · 站上均线的个股占比';
+    const box = document.createElement('div'); box.className = 'fm-cb';
+    card.append(h, box); el.append(card); cards.push([box, rows, mk]);
+  }
+  for (const [box, rows, mk] of cards) {
+    const W = box.clientWidth || 280, H = 140, m = {t: 8, r: 64, b: 20, l: 28};
+    const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', mk + '站上 MA60 和 MA200 的个股占比，近 ' + rows.length + ' 个交易日');
+    const x = d3.scaleLinear([0, rows.length - 1], [m.l, W - m.r]), y = d3.scaleLinear([0, 100], [H - m.b, m.t]);
+    [0, 50, 100].forEach((v) => {
+      svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(v)).attr('y2', y(v)).style('stroke', 'var(--cds-chart-grid)');
+      svg.append('text').attr('class', 'fm-ax').attr('x', m.l - 4).attr('y', y(v) + 4).attr('text-anchor', 'end').text(v);
+    });
+    const line = (f) => d3.line().defined((d) => d[f] != null).x((d, i) => x(i)).y((d) => y(d[f]))(rows);
+    svg.append('path').attr('d', line('p200')).attr('fill', 'none').style('stroke', 'var(--cds-chart-muted)').attr('stroke-width', 1.5);
+    svg.append('path').attr('d', line('p60')).attr('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 2);
+    const L = rows[rows.length - 1];
+    let y60 = y(L.p60 ?? 0), y200 = y(L.p200 ?? 0);
+    if (Math.abs(y60 - y200) < 13) { if (y60 <= y200) { y60 -= 6; y200 += 7; } else { y60 += 7; y200 -= 6; } }
+    svg.append('text').attr('class', 'fm-ax').attr('x', W - m.r + 5).attr('y', y60 + 4).style('fill', 'var(--color-fg)').text('MA60 ' + (L.p60 == null ? '—' : Math.round(L.p60)));
+    svg.append('text').attr('class', 'fm-ax').attr('x', W - m.r + 5).attr('y', y200 + 4).text('MA200 ' + (L.p200 == null ? '—' : Math.round(L.p200)));
+    svg.append('text').attr('class', 'fm-ax').attr('x', m.l).attr('y', H - 4).text(rows[0].date.slice(5));
+    svg.append('text').attr('class', 'fm-ax').attr('x', W - m.r).attr('y', H - 4).attr('text-anchor', 'end').text(L.date.slice(5));
+    const rule = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
+    const tip = document.createElement('div'); tip.className = 'fm-tip'; tip.hidden = true; box.append(tip);
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', Math.max(0, W - m.l - m.r)).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const i = Math.max(0, Math.min(rows.length - 1, Math.round(x.invert(d3.pointer(ev)[0])))), d = rows[i];
+        rule.attr('x1', x(i)).attr('x2', x(i)).style('display', null);
+        tip.textContent = d.date + '　MA60 ' + (d.p60 == null ? '—' : d.p60.toFixed(0)) + '%　MA200 ' + (d.p200 == null ? '—' : d.p200.toFixed(0)) + '%';
+        tip.hidden = false; tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, x(i) - tip.offsetWidth / 2)) + 'px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; rule.style('display', 'none'); });
+  }
+});
+dash.onData(() => {
+  const s = dash.data('instruments').status;
+  document.querySelectorAll('.fm-sk').forEach((e) => e.classList.toggle('dash-skeleton', s === 'loading'));
+});
+</script>
+
+<p class="fm-stamp" id="fm-stamp"></p>
+</div>
+<script>
+window.__dashStart();
+fetch('instruments.json', {cache: 'no-cache'}).then(function (r) { return r.json(); }).then(function (j) {
+  var m = (j.meta || []).find(function (x) { return x.label && x.label.indexOf('生成时间') === 0; });
+  if (m) document.getElementById('fm-stamp').textContent = '数据生成时间（UTC）：' + m.value + '　来源：Yahoo Finance 日线，成分与市值排名来自 TradingView。';
+}).catch(function () {});
+</script>
+</body>
+</html>

@@ -204,6 +204,8 @@ for mkt_cn, mkt, n, mode in UNIVERSES:
     for dte, b in B.iloc[-120:].iterrows():
         bhist.append(dict(mkt=mkt_cn, date=str(dte.date()), p20=r4(b.p20, 3), p60=r4(b.p60, 3), p200=r4(b.p200, 3)))
 
+if len(rows) < 200 or len(brows) < 5:              # 数据源异常时不覆盖旧文件
+    sys.exit("取到的数据太少（%d 行、%d 个市场），已中止，旧文件保持不变" % (len(rows), len(brows)))
 # ---- 输出单位：百分数（页面显示值与数据一致，便于核对）
 def scale(d, keys, nd):
     for k in keys:
